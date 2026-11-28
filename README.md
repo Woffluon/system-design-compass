@@ -1,6 +1,8 @@
 <p align="center">
-  <img src="assets/system-design-compass-lockup.svg" alt="System Design Compass logo" width="768" height="768" />
+  <img src="assets/system-design-compass-logo.svg" alt="System Design Compass logo" width="128" height="128" />
 </p>
+
+# System Design Compass
 
 An [Agent Skills](https://agentskills.io/specification) package for system design, architecture reviews, and migrations. It directs coding agents to name the authoritative state owner, trace a concrete violating failure sequence, and specify a falsifiable pass/fail validation test.
 
