@@ -122,6 +122,27 @@ class ReleaseToolsTests(unittest.TestCase):
             self.assertEqual(discovered[0]["tag"], "v1.2.1")
             self.assertEqual(release_tools.validate_version(root, commit_sha="HEAD"), "1.2.1")
 
+            # Non-conventional doc-only commits (e.g. GitHub Web UI edits) do not break history.
+            (root / "README.md").write_text(
+                "![v](https://img.shields.io/badge/version-1.2.1-0f172a)\n\nUpdated.\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            _git(root, "add", "README.md")
+            _git(root, "commit", "-m", "Update README.md")
+            self.assertEqual(release_tools.validate_version(root, commit_sha="HEAD"), "1.2.1")
+
+            # Non-conventional commits touching skills/ are still rejected.
+            (root / "skills" / "system-design-compass" / "references" / "design.md").write_text(
+                "# Design\n\n## Guide\n\nChanged.\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            _git(root, "add", "skills/system-design-compass/references/design.md")
+            _git(root, "commit", "-m", "Edit skill directly")
+            with self.assertRaises(ValueError):
+                release_tools.validate_version(root, commit_sha="HEAD")
+
 
 if __name__ == "__main__":
     unittest.main()

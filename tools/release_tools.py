@@ -196,7 +196,21 @@ def validated_version_history(repo_root: Path, target_sha: str) -> list[dict[str
         cur_ver = parse_skill_version(_git(repo_root, "show", f"{sha}:{SKILL_REL.as_posix()}"))
         par_ver = parse_skill_version(_git(repo_root, "show", f"{parent}:{SKILL_REL.as_posix()}"))
         msg = _git(repo_root, "show", "-s", "--format=%B", sha)
-        bump = get_version_bump(msg)
+        try:
+            bump = get_version_bump(msg)
+        except ValueError:
+            changed = [
+                line.strip()
+                for line in _git(repo_root, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines()
+                if line.strip()
+            ]
+            touches_skill = any(
+                path.startswith("skills/system-design-compass/") or path.startswith(".agents/skills/system-design-compass/")
+                for path in changed
+            )
+            if cur_ver != par_ver or touches_skill:
+                raise
+            bump = "none"
         expected = next_version(par_ver, bump)
         if cur_ver != expected:
             raise ValueError(f"commit {sha} requires version {expected} ({bump}), found {cur_ver}")
