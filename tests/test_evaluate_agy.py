@@ -8,15 +8,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
-    from . import evaluate_agy
-    from . import evaluate_skill as e
-    from .evaluate_agy import normalized_events, provider_error
-    from .evaluate_skill import metrics
+    from tools import evaluate_agy
+    from tools import evaluate_skill as e
+    from tools.evaluate_agy import normalized_events, provider_error
+    from tools.evaluate_skill import metrics
 else:
-    import evaluate_agy
-    import evaluate_skill as e
-    from evaluate_agy import normalized_events, provider_error
-    from evaluate_skill import metrics
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools import evaluate_agy
+    from tools import evaluate_skill as e
+    from tools.evaluate_agy import normalized_events, provider_error
+    from tools.evaluate_skill import metrics
 
 
 class AntigravityTraceTests(unittest.TestCase):
@@ -92,6 +94,8 @@ class AntigravityTraceTests(unittest.TestCase):
                  patch.object(evaluate_agy.subprocess, "run", side_effect=fake_run):
                 evaluate_agy.run_suite(args)
 
+            self.assertNotIn("--new-project", seen_commands[0])
+            self.assertNotIn("--project", seen_commands[0])
             self.assertIn("--agent", seen_commands[0])
             self.assertEqual(seen_commands[0][seen_commands[0].index("--agent") + 1], "sdc-grader")
             self.assertEqual(seen_commands[0][seen_commands[0].index("--effort") + 1], "high")
@@ -109,6 +113,28 @@ class AntigravityTraceTests(unittest.TestCase):
             with patch.object(evaluate_agy, "cli_command", return_value=["agy"]):
                 with self.assertRaisesRegex(ValueError, "immutable trial"):
                     evaluate_agy.run_suite(args)
+
+            # Re-running with changed project raises ValueError and --project forwards cleanly.
+            args.effort = "high"
+            args.project = "custom-cli-project"
+            with patch.object(evaluate_agy, "cli_command", return_value=["agy"]):
+                with self.assertRaisesRegex(ValueError, "immutable trial"):
+                    evaluate_agy.run_suite(args)
+
+            args.repeat = 3
+            with patch.object(evaluate_agy, "cli_command", return_value=["agy"]), \
+                 patch.object(evaluate_agy.subprocess, "run", side_effect=fake_run):
+                evaluate_agy.run_suite(args)
+            self.assertIn("--project", seen_commands[-1])
+            self.assertEqual(seen_commands[-1][seen_commands[-1].index("--project") + 1], "custom-cli-project")
+            self.assertNotIn("--new-project", seen_commands[-1])
+
+            # Unsafe identifiers are rejected before creating reservations.
+            args.models = ["bad/model"]
+            with self.assertRaisesRegex(ValueError, "filename-safe"):
+                evaluate_agy.run_suite(args)
+            args.models = ["m1"]
+            args.project = None
 
             # Uncaught exception in run() records failed status and error field instead of reserved.
             args.repeat = 2

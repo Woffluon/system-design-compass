@@ -8,8 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
-    from . import validate_repo
-    from .validate_repo import (
+    from tools import validate_repo
+    from tools.validate_repo import (
         MAX_REFERENCE_WORDS,
         check_markdown,
         check_reference_budgets,
@@ -19,8 +19,10 @@ if __package__:
         heading_slug,
     )
 else:
-    import validate_repo
-    from validate_repo import (
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools import validate_repo
+    from tools.validate_repo import (
         MAX_REFERENCE_WORDS,
         check_markdown,
         check_reference_budgets,
@@ -489,10 +491,13 @@ class ValidateRepoTests(unittest.TestCase):
             build_valid_skill_tree(skill_root)
             for rel in (
                 "README.md",
+                "AGENTS.md",
+                "CHANGELOG.md",
                 "LICENSE",
                 "CONTRIBUTING.md",
                 "SECURITY.md",
-                ".github/workflows/validate.yml",
+                ".github/workflows/ci.yml",
+                ".github/workflows/release.yml",
                 "evals/cases.md",
             ):
                 p = root / rel

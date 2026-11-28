@@ -12,9 +12,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
-    from . import evaluate_skill as evaluation
+    from tools import evaluate_skill as evaluation
 else:
-    import evaluate_skill as evaluation
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools import evaluate_skill as evaluation
 
 
 class EvaluationTests(unittest.TestCase):

@@ -11,6 +11,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -153,6 +154,8 @@ def run_suite(args) -> None:
             for case in cases:
                 case_digest = hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
                 identifier = f"{suite['name']}.{case['id']}.{model}.{args.condition}.{args.repeat}"
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+", identifier):
+                    raise ValueError("suite, case and model identifiers must be filename-safe")
                 path = args.output / (identifier + ".json")
                 if path.exists():
                     existing = e.read_json(path)
@@ -160,6 +163,9 @@ def run_suite(args) -> None:
                         existing.get("status") == "completed"
                         and existing.get("skill_digest") == source
                         and existing.get("reasoning_effort", "medium") == effort
+                        and existing.get("protocol", "agy-fresh-workspace-v1") == "agy-fresh-workspace-v1"
+                        and existing.get("fixtures_inline", True) is True
+                        and existing.get("project") == getattr(args, "project", None)
                         and existing.get("case_digest") == case_digest
                     ):
                         continue
@@ -190,6 +196,7 @@ def run_suite(args) -> None:
                 e.write_json(target, {"run_id": identifier, "status": "not-started-quota-exhausted",
                                      "skill_digest": source, "launched": False})
                 return
+            project = getattr(args, "project", None)
             record = {
                 "run_id": identifier, "suite": suite["name"], "case": case["id"],
                 "model": model, "condition": args.condition, "repeat": args.repeat,
@@ -199,6 +206,7 @@ def run_suite(args) -> None:
                 "case_digest": hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest(),
                 "protocol": "agy-fresh-workspace-v1",
                 "fixtures_inline": True,
+                "project": project,
                 "harness": "Antigravity CLI; fresh conversation; restricted agent; cumulative global rules/catalog remain",
             }
             try:
@@ -217,8 +225,8 @@ def run_suite(args) -> None:
                         shutil.copytree(args.skill, workspace / "skill")
                     prompt = e.make_prompt(case, args.condition, True)
                     before = e.digest(workspace)
-                    command = command_base + [
-                        "--new-project", "--agent", agent_name, "--model", model,
+                    command = command_base + (["--project", project] if project else []) + [
+                        "--agent", agent_name, "--model", model,
                         "--effort", effort, "--disable-slash-commands",
                         "--dangerously-skip-permissions", "--input-format", "stream-json",
                         "--output-format", "stream-json", "--print-timeout", f"{args.timeout}s",
@@ -289,6 +297,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cases", nargs="+")
     parser.add_argument("--effort", choices=["low", "medium", "high"], default="medium")
+    parser.add_argument("--project", help="Reuse an existing Antigravity project ID/name instead of the default CLI project (never passes --new-project).")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--workers", type=int, choices=[1, 2, 3, 4], default=2)
     parser.add_argument("--timeout", type=int, default=600)

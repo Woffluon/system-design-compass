@@ -229,10 +229,13 @@ def check_required_files(
     skill_file = SKILL_FILE if (repo_root is None and skill_root is None) else skill / "SKILL.md"
     required = (
         root / "README.md",
+        root / "AGENTS.md",
+        root / "CHANGELOG.md",
         root / "LICENSE",
         root / "CONTRIBUTING.md",
         root / "SECURITY.md",
-        root / ".github" / "workflows" / "validate.yml",
+        root / ".github" / "workflows" / "ci.yml",
+        root / ".github" / "workflows" / "release.yml",
         root / "evals" / "cases.md",
         skill_file,
         skill / "agents" / "openai.yaml",
@@ -365,7 +368,7 @@ def _is_excluded_markdown(rel: Path) -> bool:
         return False
     if any(part in {".venv", ".codegraph"} for part in parts):
         return True
-    if parts[0] == "analizler":
+    if parts[0] in {"analizler", "artifacts"}:
         return True
     if parts[:2] == ("evals", "artifacts"):
         return True

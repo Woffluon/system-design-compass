@@ -3,9 +3,12 @@
 import unittest
 
 if __package__:
-    from .check_acceptance import check
+    from tools.check_acceptance import check
 else:
-    from check_acceptance import check
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools.check_acceptance import check
 
 
 class AcceptanceTests(unittest.TestCase):

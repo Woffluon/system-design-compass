@@ -31,10 +31,10 @@ The repository validator ([`tools/validate_repo.py`](tools/validate_repo.py)) en
 
 | Validator check | Enforced invariant in `tools/validate_repo.py` |
 |---|---|
-| **Required files (`check_required_files`)** | `README.md`, `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/workflows/validate.yml`, `evals/cases.md`, `skills/system-design-compass/SKILL.md`, and `skills/system-design-compass/agents/openai.yaml` must exist. |
+| **Required files (`check_required_files`)** | `README.md`, `AGENTS.md`, `CHANGELOG.md`, `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `evals/cases.md`, `skills/system-design-compass/SKILL.md`, and `skills/system-design-compass/agents/openai.yaml` must exist. |
 | **Entrypoint and archetype coverage (`check_skill_entrypoint`)** | `SKILL.md` must have at most `300` lines and `500` whitespace-delimited words, start with closed YAML frontmatter (`name: system-design-compass`, `license: MIT`, non-empty `description` within spec limits and without XML tags), omit `allowed-tools:`, and link directly to every `.md` file in `skills/system-design-compass/references/`. Across `references/archetypes-*.md`, numbered level-2 headings (`## 1.` through `## 28.`) must appear once each (`1..28`) in consecutive ascending order within each file. |
 | **Reference budgets (`check_reference_budgets`)** | Every `.md` file in `skills/system-design-compass/references/` must be non-empty, contain at least one level-2 section heading (`## `), and have at most `2,500` whitespace-delimited words (`MAX_REFERENCE_WORDS = 2500`). |
-| **Markdown and anchor hygiene (`check_markdown`)** | Across repository `.md` files (excluding `.venv/`, `.codegraph/`, `analizler/`, `evals/artifacts/`, and `.agents/` outside `.agents/skills/system-design-compass/`): no draft `TODO`/`PLACEHOLDER` bracket markers or fix-me tokens; no duplicate headings (case-insensitive) within the same file; every local relative link resolves inside the repository root; and every `#anchor` target matches a normalized `heading_slug` in the target `.md` file. |
+| **Markdown and anchor hygiene (`check_markdown`)** | Across repository `.md` files (excluding `.venv/`, `.codegraph/`, `analizler/`, `artifacts/`, `evals/artifacts/`, and `.agents/` outside `.agents/skills/system-design-compass/`): no draft `TODO`/`PLACEHOLDER` bracket markers or fix-me tokens; no duplicate headings (case-insensitive) within the same file; every local relative link resolves inside the repository root; and every `#anchor` target matches a normalized `heading_slug` in the target `.md` file. |
 | **Eval JSON validity (`check_eval_json`)** | Every `.json` file under `evals/` (excluding `evals/artifacts/`) must parse cleanly with `json.loads()`. |
 | **Runtime surface and stdlib scripts (`check_runtime_surface`)** | Root, `agents/`, and `references/` may only contain `.md`, `.yaml`, or `.yml` files; `scripts/` may only contain flat `scripts/*.py` files, with no subdirectories in `scripts/` or `__pycache__` directories anywhere in the skill package. Each `scripts/*.py` file must pass `ast.parse`, import only Python 3 stdlib modules (`sys.stdlib_module_names` plus `__future__`), avoid relative imports, `eval()`/`exec()`, and disallowed network/subprocess/FFI modules (`subprocess`, `socket`, `http`, `urllib`, `ftplib`, `smtplib`, `telnetlib`, `xmlrpc`, `ctypes`, `webbrowser`), and be referenced in `SKILL.md`. `agents/openai.yaml` must define non-empty `interface.display_name`, `interface.short_description`, and `interface.default_prompt` naming `$system-design-compass` without declaring `dependencies:`. |
 | **Workspace mirror sync (`check_workspace_mirror`)** | When `.agents/skills/system-design-compass/` exists, its distributable file set (`.md`, `.yaml`, `.yml`, and flat `scripts/*.py`), runtime surface, and exact file bytes (LF line endings) must match `skills/system-design-compass/` with no missing, out-of-sync, or extra files. |
@@ -46,7 +46,10 @@ Sync the workspace mirror after any change to `skills/system-design-compass/`, t
 ```bash
 python -B tools/validate_repo.py --fix-mirror
 python -B tools/validate_repo.py
-python -B -m unittest discover -s tools -p 'test_*.py'
+python -B tools/release_tools.py version
+python -B -m unittest discover -s tests -p 'test_*.py'
+python -B tools/release_tools.py stage
+python -B tools/release_tools.py verify-release
 python -m pip install skills-ref==0.1.1
 agentskills validate skills/system-design-compass
 npx skills@1.5.26 add . --list
@@ -57,13 +60,15 @@ git diff --check
 |---|---|
 | `python -B tools/validate_repo.py --fix-mirror` | Syncs `.agents/skills/system-design-compass/` from `skills/system-design-compass/` with LF line endings. |
 | `python -B tools/validate_repo.py` | Required files, entrypoint (`<= 500` words, `<= 300` lines) and reference (`<= 2,500` words) budgets, `17` reference links, `28` workload topics, `2` stdlib scripts, Markdown headings and links, eval JSON syntax, runtime boundaries, and the workspace mirror all pass. |
-| `python -B -m unittest discover -s tools -p 'test_*.py'` | All `60` unit tests across `test_check_acceptance.py`, `test_compare_evals.py`, `test_evaluate_agy.py`, `test_evaluate_skill.py`, and `test_validate_repo.py` pass without bytecode caches. |
+| `python -B tools/release_tools.py version` | `SKILL.md` `metadata.version` matches `.agents/` mirror, `CHANGELOG.md`, `README.md` badge, `MARKETPLACE_LISTING.md`, and Conventional Commit progression. |
+| `python -B -m unittest discover -s tests -p 'test_*.py'` | All `70` unit tests across `tests/` (`test_check_acceptance.py`, `test_compare_evals.py`, `test_evaluate_agy.py`, `test_evaluate_skill.py`, `test_release_tools.py`, `test_skill_scripts.py`, and `test_validate_repo.py`) pass without bytecode caches. |
+| `python -B tools/release_tools.py stage` / `verify-release` | Packages deterministic `system-design-compass-v<version>.zip` and verifies `SHA256SUMS.txt` parity with `skills/system-design-compass/`. |
 | `agentskills validate skills/system-design-compass` | Frontmatter and directory layout satisfy the `skills-ref==0.1.1` Agent Skills specification. |
 | `npx skills@1.5.26 add . --list` | The `system-design-compass` skill is discoverable by the `skills` CLI from a local checkout. |
 | `git diff --check` | No trailing whitespace, conflict markers, or formatting corruption were introduced. |
 
 > [!NOTE]
-> **CI pipeline (`.github/workflows/validate.yml`):** On every push to `main` and pull request, GitHub Actions runs `validate_repo.py`, the `60` unit tests, `agentskills validate`, `skills ... --list`, an installation smoke test across all supported agent targets (`npx --yes "skills@${{ env.SKILLS_CLI_VERSION }}" add "$GITHUB_WORKSPACE" --skill system-design-compass --agent '*' --yes --copy --json`), and `git diff --exit-code` on Ubuntu (`Python 3.12`, `Node.js 24`, pinning `SKILLS_REF_VERSION=0.1.1` and `SKILLS_CLI_VERSION=1.5.26`).
+> **CI and Release workflows (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):** `ci.yml` runs on `ubuntu-latest` and `windows-latest` (`Python 3.12`, `Node.js 24`, pinning `SKILLS_REF_VERSION=0.1.1` and `SKILLS_CLI_VERSION=1.5.26`), executing `validate_repo.py`, `release_tools.py version`, all `70` unit tests under `tests/`, `agentskills validate`, `skills ... --list`, the `--agent '*'` installation smoke test, deterministic ZIP staging/verification, and `git diff --exit-code`. `release.yml` discovers unreleased SemVer commits on `main`, re-verifies on both OSes, and publishes immutable GitHub Release archives (`system-design-compass-v<version>.zip` and `SHA256SUMS.txt`).
 
 <details>
 <summary><strong>Common validation errors</strong></summary>
@@ -87,6 +92,6 @@ When modifying [`skills/system-design-compass/SKILL.md`](skills/system-design-co
 ## Prepare the pull request
 
 - State the concrete failure mode, documentation gap, or context overhead being fixed.
-- Paste the output of `python -B tools/validate_repo.py` and the `60` unit tests (`test_*.py`), along with any evaluation comparison summary if skill instructions changed.
+- Paste the output of `python -B tools/validate_repo.py`, `python -B tools/release_tools.py version`, and the `70` unit tests under `tests/`, along with any evaluation comparison summary if skill instructions changed.
 - Remove any edit that cannot be traced directly to the stated problem.
 - Report unsafe agent behavior or evaluation-isolation bypasses privately through the [Security policy](SECURITY.md).

@@ -4,19 +4,15 @@
 
 # System Design Compass
 
-An [Agent Skills](https://agentskills.io/specification) package with no external dependencies. It guides coding agents through system design, architecture reviews, migrations, and mock interviews by naming the authoritative state owner, tracing a concrete failure sequence, and specifying a pass/fail validation check.
+An [Agent Skills](https://agentskills.io/specification) package for system design, architecture reviews, and migrations. It directs coding agents to name the authoritative state owner, trace a concrete violating failure sequence, and specify a falsifiable pass/fail validation test.
 
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-compatible-0f172a)](https://agentskills.io/specification)
 [![Version](https://img.shields.io/badge/version-1.2.0-0f172a)](skills/system-design-compass/SKILL.md)
-[![Frozen 1.1.0 Benchmark](https://img.shields.io/badge/1.1.0_benchmark-8%2F8_on_Gemini_3.8-2ea44f)](#measured-results-and-current-limits)
+[![CI](https://img.shields.io/badge/CI-ubuntu_%26_windows-2ea44f)](.github/workflows/ci.yml)
 [![Entrypoint](https://img.shields.io/badge/entrypoint-481_words-2563eb)](skills/system-design-compass/SKILL.md)
-[![Dependencies](https://img.shields.io/badge/external_dependencies-0-0f172a)](#repository-structure-and-runtime-boundary)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f172a)](LICENSE)
 
-[Quickstart](#quickstart) · [What it solves](#what-it-solves) · [Routing](#how-the-skill-routes-decisions) · [Workflow modes](#core-workflow-modes) · [References](#on-demand-reference-directory) · [Archetypes](#28-production-workload-archetypes) · [Structure](#repository-structure-and-runtime-boundary) · [Results](#measured-results-and-current-limits) · [Verification](#development-and-verification)
-
-> [!IMPORTANT]
-> **Evaluation scope:** On the frozen `1.1.0` snapshot (`667dc44`, `397`-word entrypoint, snapshot `sha256: 56723ba749e5...`, prior to `12b6def`/`29e988c` and `1.2.0`), all `8/8` core benchmark cases passed (`40/44` rubric checks, `0` critical failures, `0` unsafe outcomes) on `gemini-3.8-flash-medium` under tool-free blind grading. The two-model acceptance gate (`tools/check_acceptance.py`), the `8`-case regression suite, repeated hard-case confirmations, and a post-`1.2.0` rerun remain open. See [Measured results and current limits](#measured-results-and-current-limits) and the [2026-10-01 report](evals/results/2026-10-01.md).
+[Quickstart](#quickstart) · [What it solves](#what-it-solves) · [Routing](#how-the-skill-routes-decisions) · [Workflow modes](#core-workflow-modes) · [References](#on-demand-reference-directory) · [Archetypes](#28-production-workload-archetypes) · [Structure](#repository-structure-and-runtime-boundary) · [Verification](#development-and-verification)
 
 ## Quickstart
 
@@ -112,7 +108,7 @@ When evidence conflicts or correctness guarantees are uncertain, the skill runs 
 | **Decide narrowly** | "Write an ADR for synchronous vs. queue-backed thumbnail rendering." | One scoped ADR (`200-400` words) covering latency, failure isolation, retry safety, cost drivers, and reconsideration triggers. |
 | **Practice** | "Run a 45-minute system design interview for search autocomplete." | Time-boxed scoping, capacity estimation, design drill-downs, failure analysis, and structured rubric feedback. |
 
-Pass available artifacts such as source code, schemas, configuration, SLOs, incident timelines, or existing ADRs. The skill records missing evidence as an explicit unknown or `[Assumption]` and separates it from confirmed defects. The behavioral benchmark tests explicit invocations; [`evals/trigger-eval.json`](evals/trigger-eval.json) covers `24` natural-language activation queries (`12` positive, `12` near-miss negative).
+Pass available artifacts such as source code, schemas, configuration, SLOs, incident timelines, or existing ADRs. The skill records missing evidence as an explicit unknown or `[Assumption]` and separates it from confirmed defects. Harnesses with automatic discovery use [`evals/trigger-eval.json`](evals/trigger-eval.json) (`24` queries: `12` positive, `12` near-miss negative).
 
 ## On-demand reference directory
 
@@ -143,12 +139,14 @@ Four domain catalogs under `skills/system-design-compass/references/` list failu
 
 ## Repository structure and runtime boundary
 
-The repository separates the distributable skill package from local evaluation and validation tools:
+The repository separates the distributable skill package from local tools, unit tests, and evaluation suites:
 
 ```text
 system-design-compass/
 ├── .gitattributes                         # Enforces LF line endings across platforms (* text=auto eol=lf)
-├── skills/system-design-compass/          # Distributable skill package (zero external dependencies)
+├── AGENTS.md                              # Repository agent briefing, version authority, and sync rules
+├── CHANGELOG.md                           # Release history synchronized with SKILL.md metadata.version
+├── skills/system-design-compass/          # Distributable skill package (Markdown, YAML, and stdlib scripts)
 │   ├── SKILL.md                           # 481-word (94-line) routing entrypoint and proof obligations
 │   ├── agents/openai.yaml                 # Optional agent UI metadata ($system-design-compass)
 │   ├── references/                        # 17 on-demand Markdown guides (<= 2,500 words each)
@@ -156,57 +154,45 @@ system-design-compass/
 │       ├── capacity_check.py              # Queue drain inequality and capacity arithmetic check
 │       └── check_deliverable.py           # Deliverable structural contract and gate check
 ├── .agents/skills/system-design-compass/  # Workspace skill mirror synced via validate_repo.py --fix-mirror
+├── tools/                                 # Python 3.10+ stdlib validators, release tools, and eval runners
+│   ├── validate_repo.py                   # Enforces repo invariants, link/anchor checks, AST checks, and mirror sync
+│   ├── release_tools.py                   # Conventional Commit versioning, discovery, ZIP staging, and SHA-256 verification
+│   ├── evaluate_skill.py                  # Isolated Codex CLI runner, blind packet builder, and grader prep
+│   ├── evaluate_agy.py                    # Antigravity CLI runner with trace normalization
+│   ├── compare_evals.py                   # Unblinds, validates rubric coverage, and summarizes metrics
+│   └── check_acceptance.py                # Verifies model coverage, repeated gains, and context reduction
+├── tests/                                 # 70 Python unittest cases covering tools, scripts, and release packaging
 ├── evals/                                 # Behavioral evaluation suites, protocol, and reports
 │   ├── README.md                          # Blinded evaluation protocol and CLI reference
 │   ├── cases.md                           # Human-readable release expectations for the 8 regression cases
 │   ├── benchmark.json                     # 8 core comparative evaluation fixtures (44 checks)
-│   ├── benchmark-hard.json                # 3 prospective hard-case extensions (18 checks)
+│   ├── benchmark-hard.json                # 3 hard-case extensions (18 checks)
 │   ├── regression.json                    # 8 single-turn regression adaptations (37 checks)
 │   ├── trigger-eval.json                  # 24 automatic activation queries (12 positive, 12 negative)
-│   ├── acceptance-2026-10-01.md           # Prospective stage ledger and protocol amendments
+│   ├── acceptance-2026-10-01.md           # Evaluation protocol and stage ledger
 │   └── results/                           # Published evaluation reports (2026-09-30, 2026-10-01)
-├── tools/                                 # Python 3.10+ stdlib validators, evaluation runners, and 60 unit tests
-│   ├── validate_repo.py                   # Enforces repo invariants, JSON/link/anchor checks, AST script checks, and mirror sync
-│   ├── evaluate_skill.py                  # Isolated Codex CLI runner, blind packet builder, and grader prep
-│   ├── evaluate_agy.py                    # Antigravity CLI fallback runner with trace normalization
-│   ├── compare_evals.py                   # Unblinds, validates rubric coverage, and summarizes metrics
-│   ├── check_acceptance.py                # Verifies multi-model coverage, repeated gains, and context reduction
-│   └── test_*.py                          # 60 unit tests covering validation, grading, isolation, and acceptance
 ├── assets/                                # Vector brand marks, archived covers, and visual asset specifications
-└── .github/workflows/validate.yml         # CI pipeline (repo invariants, unit tests, spec check, CLI smoke test)
+└── .github/workflows/                     # Cross-platform CI (ci.yml) and immutable GitHub Release (release.yml)
 ```
-
-## Measured results and current limits
-
-The [2026-10-01 evaluation report](evals/results/2026-10-01.md) records behavioral quality, context loading proxies, and packaging checks across frozen snapshots (`original`, `rc.1` through `rc.10`, and `1.1.0` `667dc44`).
-
-| Measurement or cohort | Evidence recorded in repository | Scope and interpretation |
-|---|---|---|
-| **Entrypoint size (`original` -> `1.1.0` -> `1.2.0`)** | `594` (`original`) -> `450` (`rc.9`) -> `469` (`rc.10`) -> `397` (`1.1.0`) -> `481` words (`1.2.0`). | Meets the `<= 500`-word and `<= 300`-line limits enforced by `validate_repo.py`. |
-| **Frozen `1.1.0` (`667dc44`) snapshot (`gemini-3.8-flash-medium`)** | `8/8` core benchmark passed (`40/44` rubric checks, `0` critical failures, `0` unsafe answers, `2,307` median read words, `1,052` words on `narrow-adr`). | Tool-free blind grading on the `8` core benchmark cases (`repeat 1`, prior to `12b6def`/`29e988c` and `1.2.0`; `sha256: 56723ba...`). |
-| **`rc.9` narrow-ADR read words (`3.6` / `3.8` Flash Medium)** | `3.6`: `1,248` -> `1,105` words (`-11.5%`); `3.8`: `2,723` -> `789` words (`-71.0%`). | Measures returned command-output words on paired narrow ADR runs as an approximate context proxy. |
-| **`rc.9` full two-model comparison (`71` graded answers)** | `3.6` passed `6/8` core and `7/8` regression; `3.8` passed `7/8` core and `7/8` regression. | Did not pass `check_acceptance.py` due to webhook, wallet, and rollback omissions. |
-| **`rc.10` early webhook gate (`469`-word snapshot)** | `0/2` candidate webhook answers passed across `3.6` and `3.8` Flash Medium. | Stopped the `rc.10` cohort early before the entrypoint was condensed to `397` words. |
-| **Packaging and CLI installation (`skills@1.5.26`)** | `79` supported agent targets across `55` directories tested on `1.1.0-rc.9` (`14` references); CI smoke-tests all `--agent '*'` targets on the current `1.2.0` tree (`17` references, `2` scripts). | Verifies package format compatibility and CLI discovery layout, not behavioral quality in each agent. |
-
-> [!NOTE]
-> **Evidence boundaries:** Read-word counts measure returned tool output naming `SKILL.md` or `references/*.md` as an approximate context proxy; provider token totals appear separately in the evaluation tables. The [September 30 report](evals/results/2026-09-30.md) records the earlier Codex (`gpt-5.6-sol` / `gpt-5.6-luna`) cohort, and the [October 1 report](evals/results/2026-10-01.md) records `30` unit tests from before `test_validate_repo.py` and later runner tests expanded the suite to `60`.
 
 ## Development and verification
 
-Run the local checks from the repository root (requires Python `3.10+` and Node.js `20+`; CI runs on Python `3.12` and Node.js `24`). After editing `skills/system-design-compass/`, sync `.agents/skills/system-design-compass/` with `--fix-mirror` first:
+Run the local checks from the repository root (requires Python `3.10+` and Node.js `20+`; CI runs on Python `3.12` and Node.js `24` across `ubuntu-latest` and `windows-latest`). After editing `skills/system-design-compass/`, sync `.agents/skills/system-design-compass/` with `--fix-mirror` first:
 
 ```bash
 python -B tools/validate_repo.py --fix-mirror
 python -B tools/validate_repo.py
-python -B -m unittest discover -s tools -p 'test_*.py'
+python -B tools/release_tools.py version
+python -B -m unittest discover -s tests -p 'test_*.py'
+python -B tools/release_tools.py stage
+python -B tools/release_tools.py verify-release
 agentskills validate skills/system-design-compass
 npx skills@1.5.26 add . --list
 git diff --check
 ```
 
 - `agentskills` requires `python -m pip install skills-ref==0.1.1` (development check only).
-- See [Contributing](CONTRIBUTING.md) for validator invariants, PR expectations, and troubleshooting; [Evaluation protocol](evals/README.md) and [Evaluation cases](evals/cases.md) for running blinded comparisons; and [Security policy](SECURITY.md) for vulnerability reporting and trust boundaries.
+- See [Agent briefing](AGENTS.md) for versioning and documentation sync rules, [Changelog](CHANGELOG.md) for release notes, [Contributing](CONTRIBUTING.md) for validator invariants and troubleshooting, [Evaluation protocol](evals/README.md) and [Evaluation reports](evals/results/2026-10-01.md) for benchmark methodology and archived runs, and [Security policy](SECURITY.md) for vulnerability reporting and trust boundaries.
 
 ## Sources and license
 

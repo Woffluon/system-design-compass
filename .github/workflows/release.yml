@@ -1,0 +1,235 @@
+name: Release
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: "Commit on main to release (defaults to origin/main)"
+        required: false
+        type: string
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SKILLS_REF_VERSION: "0.1.1"
+  SKILLS_CLI_VERSION: "1.5.26"
+
+jobs:
+  preflight:
+    name: Release Preflight
+    runs-on: ubuntu-latest
+    outputs:
+      target_sha: ${{ steps.target.outputs.sha }}
+    steps:
+      - name: Check out main history
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve and validate target commit
+        id: target
+        env:
+          DISPATCH_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          requested="${DISPATCH_SHA:-origin/main}"
+          target="$(git rev-parse "${requested}^{commit}")"
+          git merge-base --is-ancestor "$target" origin/main
+          python -B tools/release_tools.py version --commit-sha "$target"
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
+
+  discover:
+    name: Discover Unreleased Versions
+    needs: preflight
+    runs-on: ubuntu-latest
+    outputs:
+      releases: ${{ steps.discover.outputs.releases }}
+      count: ${{ steps.discover.outputs.count }}
+    steps:
+      - name: Check out target history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.target_sha }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Discover release candidates
+        id: discover
+        env:
+          TARGET_SHA: ${{ needs.preflight.outputs.target_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          extra_flag=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            extra_flag="--bootstrap-current"
+          fi
+          python -B tools/release_tools.py discover --target-sha "$TARGET_SHA" $extra_flag
+
+  verify:
+    name: Verify Release Candidate (${{ matrix.os }})
+    needs: [preflight, discover]
+    if: success() && needs.discover.outputs.count != '0'
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.target_sha }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate repository and unit tests
+        run: |
+          python -B tools/validate_repo.py
+          python -B tools/release_tools.py version --commit-sha "${{ needs.preflight.outputs.target_sha }}"
+          python -B -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Validate Agent Skills specification
+        run: |
+          python -m pip install --disable-pip-version-check "skills-ref==${{ env.SKILLS_REF_VERSION }}"
+          agentskills validate skills/system-design-compass
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Smoke-test installation for every supported agent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $HomeDir = Join-Path $env:RUNNER_TEMP "skill-home"
+          $ConfigDir = Join-Path $HomeDir ".config"
+          $InstallDir = Join-Path $env:RUNNER_TEMP "install-project"
+          New-Item -ItemType Directory -Force -Path $HomeDir, $ConfigDir, $InstallDir | Out-Null
+          $env:HOME = $HomeDir
+          $env:USERPROFILE = $HomeDir
+          $env:XDG_CONFIG_HOME = $ConfigDir
+          Push-Location $InstallDir
+          try {
+            & npx --yes "skills@$($env:SKILLS_CLI_VERSION)" add "$($env:GITHUB_WORKSPACE)" --skill system-design-compass --agent '*' --yes --copy --json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Stage and verify release artifacts
+        run: |
+          python -B tools/release_tools.py stage
+          python -B tools/release_tools.py verify-release
+
+  publish:
+    name: Publish ${{ matrix.release.tag }}
+    needs: [discover, verify]
+    if: success() && needs.discover.outputs.count != '0'
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        release: ${{ fromJson(needs.discover.outputs.releases) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.release.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check immutable tag state and stage archive
+        id: state
+        env:
+          RELEASE_SHA: ${{ matrix.release.sha }}
+          RELEASE_TAG: ${{ matrix.release.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --tags origin "refs/tags/$RELEASE_TAG" | grep -q .; then
+            git fetch --force origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+            tag_sha="$(git rev-list -n 1 "$RELEASE_TAG")"
+            git merge-base --is-ancestor "$tag_sha" "$RELEASE_SHA"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+          python -B tools/release_tools.py stage
+          python -B tools/release_tools.py verify-release
+          commit_msg="$(git log -1 --format=%s "$RELEASE_SHA")"
+          echo "COMMIT_MSG=$commit_msg" >> "$GITHUB_ENV"
+
+      - name: Publish immutable GitHub Release
+        if: steps.state.outputs.needed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.release.tag }}
+          name: System Design Compass ${{ matrix.release.tag }}
+          body: |
+            ${{ env.COMMIT_MSG || matrix.release.tag }}
+
+            ### Installation
+            ```bash
+            npx skills add ${{ github.repository }}
+            ```
+
+            ### Release Artifacts
+            - **Skill Package ZIP:** `system-design-compass-v${{ matrix.release.version }}.zip`
+            - **SHA-256 Checksums:** `system-design-compass-v${{ matrix.release.version }}-SHA256SUMS.txt`
+          target_commitish: ${{ matrix.release.sha }}
+          files: artifacts/*
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+          make_latest: "false"
+          token: ${{ github.token }}
+
+  finalize:
+    name: Finalize Latest Release
+    needs: [discover, publish]
+    if: success() && needs.discover.outputs.count != '0' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Mark newest release as latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_JSON: ${{ needs.discover.outputs.releases }}
+        run: |
+          set -euo pipefail
+          latest_tag="$(python -c 'import json, os; items = json.loads(os.environ["RELEASES_JSON"]); print(sorted(items, key=lambda x: [int(p) for p in x["version"].split(".")])[-1]["tag"])')"
+          gh release view "$latest_tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease >/dev/null
+          gh release edit "$latest_tag" --repo "$GITHUB_REPOSITORY" --latest

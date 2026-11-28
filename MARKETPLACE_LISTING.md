@@ -78,7 +78,7 @@ System Design Compass gives your coding agent a workflow to audit architectures,
 A compact 481-word entrypoint (`SKILL.md`) routes each request by the unresolved decision:
 - **Narrow decisions:** Answered directly within the entrypoint when supplied facts are sufficient.
 - **Complex workflows:** Loads only the matching workflow, domain, or boundary sections across 17 reference guides and 28 production workload topics.
-- **Zero external dependencies:** Requires no external MCP servers, third-party packages, network calls, or API keys. Bundles 2 optional stdlib-only Python 3 verification scripts (`capacity_check.py`, `check_deliverable.py`). Follows the open Agent Skills specification.
+- **Self-contained runtime:** Requires no external MCP servers, third-party packages, network calls, or API keys. Bundles 2 optional stdlib-only Python 3 verification scripts (`capacity_check.py`, `check_deliverable.py`). Follows the open Agent Skills specification.
 
 ### Engineering checks built into every review
 

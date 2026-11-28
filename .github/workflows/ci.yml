@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SKILLS_REF_VERSION: "0.1.1"
+  SKILLS_CLI_VERSION: "1.5.26"
+
+jobs:
+  validate-and-test:
+    name: Validate, Test & Stage (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate repository invariants
+        run: python -B tools/validate_repo.py
+
+      - name: Validate version synchronization
+        run: python -B tools/release_tools.py version
+
+      - name: Run unit test suite
+        run: python -B -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Validate Agent Skills specification
+        run: |
+          python -m pip install --disable-pip-version-check "skills-ref==${{ env.SKILLS_REF_VERSION }}"
+          agentskills validate skills/system-design-compass
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify skills CLI discovery
+        run: npx --yes "skills@${{ env.SKILLS_CLI_VERSION }}" add . --list
+
+      - name: Smoke-test installation for every supported agent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $HomeDir = Join-Path $env:RUNNER_TEMP "skill-home"
+          $ConfigDir = Join-Path $HomeDir ".config"
+          $InstallDir = Join-Path $env:RUNNER_TEMP "install-project"
+          New-Item -ItemType Directory -Force -Path $HomeDir, $ConfigDir, $InstallDir | Out-Null
+          $env:HOME = $HomeDir
+          $env:USERPROFILE = $HomeDir
+          $env:XDG_CONFIG_HOME = $ConfigDir
+          Push-Location $InstallDir
+          try {
+            & npx --yes "skills@$($env:SKILLS_CLI_VERSION)" add "$($env:GITHUB_WORKSPACE)" --skill system-design-compass --agent '*' --yes --copy --json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Stage and verify release artifacts
+        run: |
+          python -B tools/release_tools.py stage
+          python -B tools/release_tools.py verify-release
+
+      - name: Confirm the checkout stayed clean
+        run: git diff --exit-code
+
+      - name: Upload staged release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-design-compass-CI-${{ matrix.os }}
+          path: artifacts/*
+          if-no-files-found: error

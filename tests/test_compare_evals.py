@@ -8,11 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
-    from . import compare_evals
-    from .compare_evals import summarize, validate_grade
+    from tools import compare_evals
+    from tools.compare_evals import summarize, validate_grade
 else:
-    import compare_evals
-    from compare_evals import summarize, validate_grade
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools import compare_evals
+    from tools.compare_evals import summarize, validate_grade
 
 
 class GradeTests(unittest.TestCase):

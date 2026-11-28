@@ -5,7 +5,7 @@ __pycache__/
 skills-lock.json
 .DS_Store
 Thumbs.db
+artifacts/
 evals/artifacts/
 .codegraph/
-MARKETPLACE_LISTING.md
 analizler
