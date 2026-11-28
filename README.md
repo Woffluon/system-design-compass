@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/system-design-compass-logo.svg" alt="System Design Compass logo" width="128" height="128" />
+  <img src="assets/system-design-compass-lockup.svg" alt="System Design Compass logo" width="128" height="128" />
 </p>
 
 # System Design Compass
