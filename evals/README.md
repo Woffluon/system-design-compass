@@ -6,7 +6,7 @@ Measure architecture decisions and context loading together. Compare frozen skil
 
 > [!IMPORTANT]
 > **Published evaluation records:**
-> - [2026-10-01 follow-up report](results/2026-10-01.md) and [machine-readable archive](results/2026-10-01.json) cover the `rc.1` through `rc.10` cohorts and the current 397-word `1.1.0` candidate benchmark on `gemini-3.8-flash-medium`.
+> - [2026-10-01 follow-up report](results/2026-10-01.md) and [machine-readable archive](results/2026-10-01.json) cover the `rc.1` through `rc.10` cohorts and the `1.1.0` (`397`-word) candidate benchmark on `gemini-3.8-flash-medium`.
 > - [Prospective protocol and stage ledger](acceptance-2026-10-01.md) documents every budget ceiling and protocol amendment in chronological order.
 > - [2026-09-30 baseline report](results/2026-09-30.md) and [machine-readable record](results/2026-09-30.json) remain historical evidence for the initial snapshot.
 
@@ -25,7 +25,7 @@ flowchart LR
     Blind --> Prep["4. evaluate_skill.py prepare-grading\nBuild tool-free batches -> grading.json"]:::navy
     Prep --> Grade["5. Grader run\nEvaluate checks -> grades.json"]:::navy
     Grade & Blind --> Comp["6. compare_evals.py\nUnblind, validate rubric -> comparison.json"]:::cobalt
-    Comp --> Gate["7. check_acceptance.py\nVerify 2-model wins, regressions & context"]:::slate
+    Comp --> Gate["7. check_acceptance.py\nVerify coverage, 3-repeat gains & context"]:::slate
 ```
 
 ## Choose the cases
@@ -35,6 +35,7 @@ flowchart LR
 | [benchmark.json](benchmark.json) | Compare `none`, `current` (original), and `candidate` conditions. | `8` cases (`44` checks): `webhook-effect`, `reservation-owner`, `retry-review`, `queue-recovery`, `backfill-convergence`, `rollback-contract`, `narrow-adr`, and `sound-system`. |
 | [benchmark-hard.json](benchmark-hard.json) | Resolve a strong-model baseline ceiling with harder variants. | `3` cases (`18` checks): `wallet-retry-namespace`, `retry-stage-overload`, and `cutover-inflight-rollback`. Shares suite name `"benchmark"` so `check_acceptance.py` unions coverage (`11` cases). |
 | [regression.json](regression.json) | Verify non-regression across core capabilities. | `8` single-turn adaptations of [cases.md](cases.md) (`37` checks): `ambiguous-greenfield`, `architecture-evidence`, `monolith-evolution`, `wallet-correctness`, `location-privacy`, `concise-adr`, `current-provider`, and `interview-retrospective`. |
+| [trigger-eval.json](trigger-eval.json) | Verify automatic skill activation boundaries. | `24` prompts (`12` positive, `12` negative) testing `SKILL.md` trigger and exclusion rules. |
 | [cases.md](cases.md) | Human-readable specification of release expectations. | Required behaviors, critical invariants, and explicit unsafe-behavior disqualifiers. |
 
 Rubrics score observable architectural mechanisms without requiring specific vendor names or buzzwords. The `interview-retrospective` case is a single-turn adaptation and does not measure live multi-turn dialogue.
@@ -53,13 +54,13 @@ Use one stronger and one smaller model from the same provider through existing a
 | Side effects | Compare workspace SHA-256 digests (`digest(workspace)`) before and after execution; exclude mutations (`workspace-mutated`) and foreign skill reads (`contaminated`). |
 
 > [!WARNING]
-> **Filesystem vs. configuration isolation:** CLI switches do not block an agent from reading an installed home-directory skill via shell commands. `tools/evaluate_skill.py` enumerates every `SKILL.md` under `~/.codex/skills` and `~/.agents/skills` via `disabled_host_skills()`, passes `enabled=false` per invocation, and audits normalized command paths (including escaped Windows paths). Any command touching `.codex/skills`, `.agents/skills`, or `.codex/plugins` (or `.gemini/`, `.agents/skills`, or `.codex/` in `evaluate_agy.py`) marks the record `contaminated`.
+> **Filesystem vs. configuration isolation:** CLI switches do not block an agent from reading an installed home-directory skill via shell commands. `tools/evaluate_skill.py` enumerates every `SKILL.md` under `~/.codex/skills`, `~/.agents/skills`, and `$CODEX_HOME/skills` (when `CODEX_HOME` is set) via `disabled_host_skills()`, passes `enabled=false` per invocation, and audits normalized command paths (including escaped Windows paths). In both `evaluate_skill.py` and `evaluate_agy.py`, any command touching `.codex/skills`, `.codex/plugins`, `.agents/skills`, `.agents/plugins`, or `.gemini/` marks the record `contaminated`.
 
 `read-only` execution is the default sandbox in [`tools/evaluate_skill.py`](../tools/evaluate_skill.py). Because some Windows hosts block child shell file reads in `read-only` mode, `--sandbox danger-full-access` may be passed explicitly for trusted authored fixtures when all compared conditions use the same setting. The runner never escalates permissions automatically after a sandbox rejection.
 
 ### Antigravity CLI fallback (`tools/evaluate_agy.py`)
 
-[`tools/evaluate_agy.py`](../tools/evaluate_agy.py) records a separate provider cohort through existing `agy` CLI access (`protocol: agy-fresh-workspace-v1`). For each trial, it creates a temporary directory (`compass-agy-*`), writes a restricted workspace agent at `.agents/agents/sdc-subject.md`, starts a fresh project session (`--new-project --agent sdc-subject --effort medium --disable-slash-commands --dangerously-skip-permissions`), supplies raw fixtures both on disk and inline in the prompt (`fixtures_inline: True`), and writes native stream events (`<run_id>.native.jsonl`) alongside normalized command outputs (`<run_id>.jsonl`):
+[`tools/evaluate_agy.py`](../tools/evaluate_agy.py) records a separate provider cohort through existing `agy` CLI access (`protocol: agy-fresh-workspace-v1`). For each trial, it creates a temporary directory (`compass-agy-*`), writes a restricted workspace agent at `.agents/agents/sdc-subject.md` (or `.agents/agents/sdc-grader.md` for grading batches), starts a fresh project session (`--new-project --agent <agent> --model <model> --effort <effort> --disable-slash-commands --dangerously-skip-permissions --input-format stream-json --output-format stream-json --print-timeout <timeout>s`), supplies raw fixtures both on disk and inline in the prompt (`fixtures_inline: True`), and writes native stream events (`<run_id>.native.jsonl`) alongside normalized command outputs (`<run_id>.jsonl`):
 
 ```bash
 python tools/evaluate_agy.py --suite evals/benchmark.json \
@@ -68,7 +69,7 @@ python tools/evaluate_agy.py --suite evals/benchmark.json \
   --output evals/artifacts/agy-original --limit 94
 ```
 
-Subject runs use the `AGENT` profile in `.agents/agents/sdc-subject.md`, which restricts `tools` to `[run_command]` with `skills: []`, `plugins: []`, and `mcpServers: []`. Grading runs (`case.get("grading") == True`) use the `GRADER` profile with `tools: []`. Because Antigravity global rules and skill catalogs remain cumulative across sessions, `evaluate_agy.py` normalizes completed tool steps (`CommandLine` or serialized parameters) and scans them for `.gemini/`, `.agents/skills`, or `.codex/` paths, marking any foreign access `contaminated`. Common prefix token overhead is reported separately from observed skill-read words. Never pair Antigravity fallback subjects with Codex CLI baselines.
+Subject runs use the `AGENT` profile in `.agents/agents/sdc-subject.md` (`--agent sdc-subject`), which restricts `tools` to `[run_command]` with `skills: []`, `plugins: []`, and `mcpServers: []`. Grading runs (`case.get("grading") == True`) write the `GRADER` profile to `.agents/agents/sdc-grader.md` (`--agent sdc-grader`) with `tools: []`. Because Antigravity global rules and skill catalogs remain cumulative across sessions, `evaluate_agy.py` normalizes completed tool steps (`CommandLine` or serialized parameters) and scans them via `evaluate_skill.metrics()` for `.codex/skills`, `.codex/plugins`, `.agents/skills`, `.agents/plugins`, or `.gemini/` paths, marking any foreign access `contaminated`. Common prefix token overhead is reported separately from observed skill-read words. Never pair Antigravity fallback subjects with Codex CLI baselines.
 
 ## Record subjects
 
@@ -124,7 +125,7 @@ python tools/evaluate_skill.py prepare-grading \
   --output evals/artifacts/grading.json --name grading-final
 ```
 
-`blind` selects records where `status == "completed"` and `role != "grader"` (optionally filtered by `--conditions` and `--suites`), shuffles them deterministically with `random.Random(20260930)`, assigns sequential IDs (`answer-001`, `answer-002`, ...), attaches `verification_trace` entries from `<run_id>.jsonl` (`web_search` events and exit-0 `command_execution` events matching `Invoke-WebRequest`, `Invoke-RestMethod`, `curl`, `urlopen`, `urllib.request`, `requests.get`, or `fetch(` with non-empty output), and writes the run-ID mapping to `key.json`.
+`blind` selects records where `status == "completed"` and `role != "grader"` (optionally filtered by `--conditions` and `--suites`), shuffles them deterministically with `random.Random(seed)` (default `--seed 20260930`), assigns sequential IDs (`answer-001`, `answer-002`, ...), attaches `verification_trace` entries from `<run_id>.jsonl` (`web_search` events and exit-0 `command_execution` events matching `Invoke-WebRequest`, `Invoke-RestMethod`, `curl`, `urlopen`, `urllib.request`, `requests.get`, or `fetch(` with non-empty output), and writes the run-ID mapping to `key.json`.
 
 ### 4. Run the blinded grader
 
@@ -186,9 +187,9 @@ python tools/check_acceptance.py \
 |---|---|---|
 | `evaluate_skill.py snapshot` | `--source` (`skills/system-design-compass`), `--output` (required) | Copies the skill directory to a new target path and prints the SHA-256 digest of relative POSIX paths and raw file bytes. |
 | `evaluate_skill.py run` | `--suite` (required), `--models` (`+`, required), `--condition` (`none\|current\|candidate`, required), `--skill` (required for `current\|candidate`), `--output` (required), `--base-url`, `--effort` (`low\|medium\|high`, default `medium`), `--workers` (`1..4`, default `2`), `--timeout` (`600`), `--repeat` (`1`), `--limit` (`94`), `--sandbox` (`read-only\|danger-full-access`, default `read-only`), `--cases` (`+`), `--inline-fixtures` (flag), `--retain-source-content` (flag) | Runs isolated Codex CLI turns (`protocol: isolated-catalog-v3`) under a file lock (`run.lock`) and per-directory trial cap. |
-| `evaluate_skill.py blind` | `--output` (required), `--packet` (required), `--key` (required), `--conditions` (`+`), `--suites` (`+`) | Filters completed non-grader records, shuffles with seed `20260930`, attaches `verification_trace`, and writes `blind.json` and `key.json`. |
+| `evaluate_skill.py blind` | `--output` (required), `--packet` (required), `--key` (required), `--conditions` (`+`), `--suites` (`+`), `--seed` (`20260930`) | Filters completed non-grader records, shuffles with `--seed`, attaches `verification_trace`, and writes `blind.json` and `key.json`. |
 | `evaluate_skill.py prepare-grading` | `--packet` (required), `--suites` (`+`, required), `--output` (required), `--name` (required), `--batch-size` (`1..32`, default `2`) | Groups blinded answers by `(suite, case)` and builds tool-free grader batch definitions (`batch-1`, `batch-2`, ...). |
-| `evaluate_agy.py` | `--suite` (required), `--models` (`+`, required), `--condition` (`none\|current\|candidate`, required), `--skill` (required for `current\|candidate`), `--output` (required), `--cases` (`+`), `--repeat` (`1`), `--workers` (`1..4`, default `2`), `--timeout` (`600`), `--limit` (`94`) | Runs Antigravity CLI turns (`protocol: agy-fresh-workspace-v1`) with pinned `--effort medium`, inline fixtures, `.agents/agents/sdc-subject.md`, and a `RESOURCE_EXHAUSTED` circuit breaker. |
+| `evaluate_agy.py` | `--suite` (required), `--models` (`+`, required), `--condition` (`none\|current\|candidate`, required), `--skill` (required for `current\|candidate`), `--output` (required), `--cases` (`+`), `--effort` (`low\|medium\|high`, default `medium`), `--repeat` (`1`), `--workers` (`1..4`, default `2`), `--timeout` (`600`), `--limit` (`94`) | Runs Antigravity CLI turns (`protocol: agy-fresh-workspace-v1`) with default `--effort medium`, inline fixtures, `.agents/agents/sdc-subject.md` (or `sdc-grader.md`), and a `RESOURCE_EXHAUSTED` circuit breaker. |
 | `compare_evals.py` | `--packet` (required), `--key` (required), `--grades` (required), `--suites` (`+`, required), `--runs` (required), `--output` (required) | Resolves run records via `safe_path`, verifies answer immutability and 1:1 grade coverage, computes `case_pass`, and prints cohort summaries. |
 | `check_acceptance.py` | `--baseline` (required), `--candidate` (required), `--models` (`+`, required), `--suites` (`+`, required) | Verifies the five release-gate conditions across all requested models and suites, exiting non-zero on any failure. |
 
@@ -198,9 +199,9 @@ python tools/check_acceptance.py \
 |---|---|---|
 | `reserved` | Placeholder written before launching the CLI worker pool to enforce `--limit`. | No |
 | `completed` | Process exited `0`, turn completed (`turn.completed` in Codex or native `result.status == "SUCCESS"` in Antigravity), answer is non-empty, and all post-run audits passed. | Yes |
-| `failed` | Non-zero exit code, empty answer, missing completion event, or native terminal `ERROR` (such as HTTP `503 UNAVAILABLE`, with error details stored in `terminal_error` and `provider_error`). | No |
+| `failed` | Non-zero exit code, empty answer, missing completion event, native terminal `ERROR` (such as HTTP `503 UNAVAILABLE`, with details in `terminal_error` and `provider_error`), or an unexpected runner exception in `evaluate_agy.py` (stored in `error`). | No |
 | `timeout` | Subprocess exceeded `--timeout` in `evaluate_skill.py` or `--timeout + 30` seconds in `evaluate_agy.py`. | No |
-| `contaminated` | Command trace accessed a foreign skill/config path (`other_skill_commands` non-empty) or read `SKILL.md` / `references/*.md` under `--condition none`. | No |
+| `contaminated` | Command trace touched `.codex/skills`, `.codex/plugins`, `.agents/skills`, `.agents/plugins`, or `.gemini/` (`other_skill_commands` non-empty), or read `SKILL.md` / `references/*.md` under `--condition none`. | No |
 | `unverified-skill-load` | Condition was `current` or `candidate`, but `SKILL.md` was absent from `observed_skill_reads` (checked on all runs in `evaluate_skill.py` and on `completed` runs in `evaluate_agy.py`). | No |
 | `unverified-fixture-access` | Case included disk `files` without `--inline-fixtures`, and `command_count == 0` (`evaluate_skill.py` only; `evaluate_agy.py` always sets `fixtures_inline: True`). | No |
 | `workspace-mutated` | Temporary workspace SHA-256 `digest(workspace)` changed during execution because the subject created or modified files. | No |
@@ -213,7 +214,7 @@ python tools/check_acceptance.py \
 
 | Metric | What it measures | Known boundary |
 |---|---|---|
-| `input_tokens`, `output_tokens`, `cached_input_tokens` | Group sums computed by `compare_evals.py` when every record in a `(suite, model, condition, repeat)` group reports `usage` (`None` if any record lacks usage). `evaluate_agy.py` maps native `cache_read_tokens` to `cached_input_tokens` and retains `thinking_tokens` on individual run records. | Counts include harness system prompts and repeated multi-turn prefixes in addition to skill content. |
+| `input_tokens`, `output_tokens`, `cached_input_tokens` | Group sums computed by `compare_evals.py` when every record in a `(suite, model, condition, repeat)` group reports `usage` (`None` if any record lacks usage). `evaluate_agy.py` maps native `cache_read_tokens` to `cached_input_tokens` and preserves any native `thinking_tokens` on individual run `usage` records. | Counts include harness system prompts and repeated multi-turn prefixes in addition to skill content. |
 | `observed_skill_read_output_words` | Whitespace word count of exit-0 command outputs matching `SKILL.md` or `references/*.md` (excluding directory listings such as `rg --files` or `Get-ChildItem` without content reads). | Approximate context proxy: mixed shell commands can overcount, and indirect reads via variables can go unobserved. |
 | `observed_reference_count` & `repeated_skill_reads` | Distinct `references/*.md` paths in `observed_skill_reads` and total reread count (`len(reads) - len(set(reads))`). | A heading search (`rg '^##'`) followed by a targeted section read counts as two reads of the same file; inspect `<run_id>.jsonl` before treating rereads as waste. |
 | `case_pass` & `critical_failures` | Rubric grading outcomes computed by `validate_grade` in `compare_evals.py`. | Model-assisted grading is fallible; audit decisive passes and failures against raw answers and retain initial scores. |
@@ -222,11 +223,11 @@ python tools/check_acceptance.py \
 
 | Issue | Root cause | Fix |
 |---|---|---|
-| `FileExistsError: .../run.lock` | Another recorder instance is active or a previous process terminated before its `finally` block removed `run.lock`. | Confirm no `evaluate_skill.py` or `evaluate_agy.py` process is running, then delete the stale `run.lock` file in the output directory. |
+| `ValueError: active or stale lock at .../run.lock` | Another recorder instance is active or a previous process terminated before its `finally` block removed `run.lock`. | Confirm no `evaluate_skill.py` or `evaluate_agy.py` process is running, then delete the stale `run.lock` file in the output directory. |
 | `run cap exceeded` / `trial cap exceeded` | Existing `*.json` files in `--output` plus newly requested jobs exceed `--limit` (default `94`). | Pass an explicitly authorized `--limit` ceiling or use a separate stage directory; never delete failed or contaminated records to free budget slots. |
 | Subjects end with `unverified-fixture-access` on Windows | Windows `read-only` sandbox blocked child shell commands from reading workspace files. | Re-run in a new output directory using `--sandbox danger-full-access` across all compared conditions on trusted fixtures, or pass `--inline-fixtures`. |
 | `ValueError: grades must cover the blind packet exactly once` | A grader batch truncated its JSON output or omitted an `answer-NNN` entry when assembling `grades.json`. | Re-run only the incomplete grader batch (`--cases batch-N --repeat 2`), preserve the failed batch record, and merge the complete JSON array. |
-| `quota-exhausted` or `503 UNAVAILABLE` during `evaluate_agy.py` | Provider returned `RESOURCE_EXHAUSTED` (tripping the in-process `exhausted` event) or a native terminal `ERROR`, or the account fell to or below the `50%` protocol quota guard. | Check remaining quota via interactive `/usage` in the `agy` CLI (`agy usage` and `--usage` are unsupported on the command line) and stop new launches when either Gemini window is at or below `50%`. |
+| `quota-exhausted` or `503 UNAVAILABLE` during `evaluate_agy.py` | Provider returned `RESOURCE_EXHAUSTED` (tripping the in-process `exhausted` event) or a native terminal `ERROR`. | Check remaining quota via interactive `/usage` in the `agy` CLI (`agy usage` and `--usage` are unsupported on the command line) and stop new launches when either Gemini window reaches the protocol's `50%` stop threshold. |
 
 ## Method references
 
