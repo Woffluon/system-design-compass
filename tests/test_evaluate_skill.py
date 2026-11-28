@@ -28,7 +28,7 @@ class EvaluationTests(unittest.TestCase):
             skill.write_text("Unchanged", encoding="utf-8")
             with patch.object(evaluation.Path, "home", return_value=root):
                 self.assertEqual(evaluation.disabled_host_skills(),
-                                 [{"path": skill.as_posix(), "enabled": False}])
+                                 [{"path": skill.resolve().as_posix(), "enabled": False}])
             self.assertEqual(skill.read_text(), "Unchanged")
 
     def test_blind_packet_retains_successful_http_evidence_only(self):
